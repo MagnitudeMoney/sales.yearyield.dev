@@ -1,0 +1,9 @@
+# Sales
+
+What will my sales bring in this year?
+
+Base and commission, with tiers, quota, bonus and draw, and the month each check lands.
+
+- Not open yet. A person can ask for it at https://sales.yearyield.dev/ and get an email when it opens.
+- Every industry: https://yearyield.dev/llms.txt
+- Made by Magnitude Inc., as part of OpenOrigin (https://openorigin.sh).
