@@ -184,7 +184,7 @@ ul.pay .amt{text-align:right;white-space:nowrap}
 input[type=date]:focus-within{outline:2px solid var(--accent);outline-offset:2px}
 .pickgrid button{min-width:0;overflow-wrap:break-word;hyphens:auto;text-align:center}
 @media (max-width:420px){.pickgrid{gap:6px}.pickgrid button{padding-inline:2px;font-size:11px}.pickgrid .big{padding-inline:20px;font-size:12px}}
-.range b{white-space:nowrap}.range.long b{font-size:13px}.range.xlong b{font-size:11px}</style>
+.range b{white-space:nowrap}@media (max-width:340px){.range b{font-size:13px}}.range.long b{font-size:13px}.range.xlong b{font-size:11px}</style>
 <div class="wrap">
 <header class="top"><a href="https://openorigin.sh">OpenOrigin</a><span aria-hidden="true">/</span><a href="https://yearyield.dev">YearYield</a><span aria-hidden="true">/</span><b>CommissionCalc</b></header>
 <div class="grid">
@@ -195,7 +195,7 @@ input[type=date]:focus-within{outline:2px solid var(--accent);outline-offset:2px
 <div class="seg" role="group" aria-label="Past or Forecast" id="faceSeg"><button type="button" data-face="results">Past</button><button type="button" data-face="forward">Forecast</button></div>
 <p class="hint" id="yr-tip">Tap the year to switch between last, this and next. Forecast is the plan, Past is what happened, as in the Magnitude app. Each keeps its own numbers.</p>
 <p class="example" id="last-note" hidden>Past: put in what actually happened, so the plan has something to stand beside.</p>
-<p class="line">Put in your base, what you sell in a normal month and your commission, and see the year, with a slow one beside it and the month each commission check lands.</p>
+<p class="line">Put in what you sell in a normal month, your commission and what selling costs you, and see what you keep for the year, with a slow one beside it and the month each check lands.</p>
 <p class="example" id="example-note"><span id="ex-desc"></span> <button type="button" class="link" id="clear">Start with your own numbers</button></p>
 <details class="src" id="demo-src" hidden><summary>Where the demo's numbers come from</summary><div id="demo-src-list"></div></details>
 <p class="example" id="shared-note" hidden>Opened from a shared link. Change anything to keep these numbers in this browser.</p>
@@ -441,7 +441,7 @@ function privacyNotice(more) {
 return {nice,ex,num,cash,whole,percent,ADV,adv,swing,stretch,picksOf,headline,segment,choose,EVERY,OVERTIME,overtime,privacyNotice};
 })();
 MOD["sales-math.js"]=(function(){
-var { n, r2, pct, factor, swings, busyMonths, YEAR, iso, ledger, outs, clamp }=MOD["yearyield-math.js"];
+var { n, r2, pct, factor, swings, busyMonths, YEAR, iso, ledger, outs, clamp, sum }=MOD["yearyield-math.js"];
 function commission(s, sales) {
   if (s.mode === "each") return sales * n(s.perSale);
   if (s.mode !== "tiered") return sales * n(s.rate) / 100;
@@ -454,15 +454,17 @@ function commission(s, sales) {
 function compute(s, opt) {
   const o = opt || {}, y = o.year || new Date().getFullYear(), f = factor(s.swing, o.scenario);
   const flat = s.mode === "each", written = n(s.deals) * 12 * (flat ? 1 : n(s.average)) * f, sales = written * (1 - pct(s.lost));
-  const comm = commission(s, sales), quota = n(s.quota), made = quota > 0 && sales >= quota, bonus = made ? n(s.bonus) : 0;
-  const costs = n(s.expenses) * 12, base = n(s.base), net = base + comm + bonus - costs;
+  const closed = n(s.deals) * 12 * f * (1 - pct(s.lost)), comm = commission(s, sales), quota = n(s.quota), made = quota > 0 && sales >= quota, bonus = made ? n(s.bonus) : 0;
+  const spent = [["Car and travel", n(s.car)], ["Ads and leads", n(s.leads)], ["Office and phone", n(s.office)], ["Help you pay", n(s.help)], ["Everything else", n(s.other)]], costs = sum(spent.map(function (x) { return x[1]; })), base = n(s.base), net = base + comm + bonus - costs;
   const rows = [];
   if (base > 0) rows.push({ k: "in", label: "Base salary", v: base });
   rows.push({ k: "in", label: "Commission", v: comm });
   if (bonus > 0) rows.push({ k: "in", label: "Bonus for making quota", v: bonus });
-  rows.push.apply(rows, outs([["Selling costs", costs]]));
+  rows.push.apply(rows, outs(spent));
   if (sales > 0) {
-    rows.push(flat ? { k: "fact", label: "Sales closed", v: sales, fmt: "count" } : { k: "fact", label: "Sales for the year", v: sales });
+    rows.push({ k: "fact", label: "Sales closed", v: flat ? sales : closed, fmt: "count" });
+    if (!flat) rows.push({ k: "fact", label: "Sales for the year", v: sales });
+    if (costs > 0) rows.push({ k: "fact", label: "Kept of all you're paid", v: net / (base + comm + bonus) * 100, fmt: "percent" });
     if (written - sales > 0) rows.push(Object.assign({ k: "fact", label: "Sales that fall through", v: written - sales }, flat ? { fmt: "count" } : {}));
     if (quota > 0) rows.push({ k: "fact", label: "Of your quota", v: sales / quota * 100, fmt: "percent" });
     if (!o.once) rows.push({ k: "fact", label: "One more sale a month would add", v: compute(Object.assign({}, s, { deals: n(s.deals) + 1 }), Object.assign({}, o, { once: true })).net - net });
@@ -489,10 +491,11 @@ function compute(s, opt) {
   if (sales > 0) pay.push({ label: "Commission in an average month", hint: "{n} sales", vars: { n: +(n(s.deals) * f).toFixed(1) }, a: comm / 12 });
   if (madeIn) pay.push({ label: "You make quota in {m}", months: { m: madeIn }, hint: bonus > 0 ? "The bonus comes with that month's commission" : null, a: bonus, note: !(bonus > 0) });
   if (tierIn) pay.push({ label: "You reach your top rate in {m}", months: { m: tierIn }, hint: "Every sale after pays more", a: 0, note: true });
-  const one = flat ? 0 : n(s.average);
+  const one = flat ? 0 : n(s.average), per = closed > 0 ? comm / closed : 0, left = 1 - costs / (base + comm + bonus || 1);
+  const split = costs > 0 && per > 0 ? { label: "What a typical sale pays", total: per, parts: [{ label: "Yours", v: per * left, keep: true }].concat(spent.map(function (x) { return { label: x[0], v: x[1] / (base + comm + bonus) * per }; })) } : null;
   return { net: net, gross: base + comm + bonus, rows: rows, pay: pay, months: L.list(), swings: swings(s.swing) && sales > 0, sales: sales, commission: comm, draws: owed,
-    monthsNote: costs > 0 ? { label: "What lands each month, before your selling costs." } : null,
-    each: one > 0 && sales > 0 ? { label: "A typical sale", total: one, parts: [{ label: "You", v: comm / sales * one }, { label: "The company", v: one - comm / sales * one }] } : null };
+    monthsNote: costs > 0 ? { label: lag > 0 ? "What this year's sales pay you each month, before your costs. Last year's land on top." : "What lands each month, before your selling costs." } : null,
+    each: split || (one > 0 && sales > 0 ? { label: "A typical sale", total: one, parts: [{ label: "You", v: comm / sales * one }, { label: "The company", v: one - comm / sales * one }] } : null) };
 }
 return {commission,compute};
 })();
@@ -501,6 +504,8 @@ var { nice, num, cash, whole, percent, adv, swing, stretch, picksOf, headline, s
 const CITED = {
   "us.sales.car.new.units": ["New cars a salesperson at a dealer sells in a year", 114], "us.sales.car.pay.median": ["Median pay of a car salesperson, a year", 44680], "us.sales.cars.busy_share": ["Car sales that fall from March to August", 52],
   "us.sales.software.commission": ["Commission in business software, one vendor's table", "10-12"], "us.sales.software.split": ["Base and commission in business software", "50/50"], "us.sales.software.attainment": ["Quota a software seller reaches, on average", 61.7],
+  "us.sales.insurance.agent.receipts": ["What a self-employed insurance agent takes in, a year", 105697], "us.sales.insurance.agent.costs": ["What it costs one: car and travel, advertising, help, office, the rest", "$7,044, $3,121, $17,965, $9,701, $29,931"], "us.sales.insurance.home.premium": ["Average price of a home policy, a year", 1737], "us.sales.insurance.home.commission": ["Average commission on a home policy", 12.4], "us.sales.insurance.closings.busy_share": ["Homes sold from April to September, of the year", 57],
+  "us.sales.retail.hourly": ["Median pay an hour", 17.03], "us.sales.retail.hours": ["Hours a week in stores, on average", 29.9], "us.sales.wholesale.hourly": ["Median pay an hour", 34.65], "us.sales.advertising.hourly": ["Median pay an hour", 31.16],
   "us.sales.solar.commission": ["Commission on home solar, one vendor's advice", "5-8"], "us.sales.manufacturing.commission": ["Commission in manufacturing and distribution, one vendor's table", "5-10"],
 };
 const PICKS = [["Software", "💻", "software", ["saas", "tech", "it"]], ["Cars", "🚗", "car", ["auto", "dealer", "coches", "carros"]], ["Insurance", "☂️", "insurance", ["seguros"]], ["Solar", "☀️", "solar", ["panels", "paneles"]],
@@ -508,37 +513,40 @@ const PICKS = [["Software", "💻", "software", ["saas", "tech", "it"]], ["Cars"
   ["Furniture", "🛋️", "furniture", ["muebles", "moveis", "mattress"]], ["Advertising", "📣", "advertising", ["media", "publicidad", "publicidade", "ads"]], ["Wholesale", "📦", "wholesale", ["distributor", "mayoreo", "atacado", "representante"]], ["Travel", "✈️", "travel", ["viajes", "viagens"]],
   ["Door to door", "🚪", "door-to-door", ["cambaceo", "porta a porta", "puerta a puerta"]], ["Jewelry", "💍", "jewelry", ["joyeria", "joias"]], ["Beauty", "💄", "beauty", ["catalog", "cosmetics", "catalogo", "cosmeticos"]], ["Machinery", "🚜", "machinery", ["equipment", "maquinaria", "maquinas"]]];
 const SHAPE = { Software: [60000, 2, 25000, 10, [[0, 10], [960000, 12]], 960000, 1], Cars: [0, 9.5, 1800, 25, null, 0, 1], Insurance: [30000, 12, 1400, 40, null, 0, 1], Solar: [0, 4, 28000, 6, null, 0, 2],
-  Retail: [32000, 180, 90, 3, null, 0, 0], Phones: [28000, 70, 240, 6, null, 0, 1], "Medical devices": [75000, 4, 18000, 9, [[0, 7], [700000, 11]], 850000, 1], "Home improvement": [20000, 5, 14000, 8, null, 0, 1],
-  Furniture: [24000, 30, 1600, 5, null, 0, 1], Advertising: [45000, 5, 6000, 10, [[0, 8], [300000, 12]], 350000, 1], Wholesale: [45000, 20, 4000, 5, null, 0, 1], Travel: [26000, 22, 2600, 5, null, 0, 1],
+  Retail: [21000, 170, 90, 3, null, 0, 0], Phones: [28000, 70, 240, 6, null, 0, 1], "Medical devices": [75000, 4, 18000, 9, [[0, 7], [700000, 11]], 850000, 1], "Home improvement": [20000, 5, 14000, 8, null, 0, 1],
+  Furniture: [24000, 30, 1600, 5, null, 0, 1], Advertising: [45000, 5, 4100, 10, [[0, 8], [250000, 12]], 250000, 1], Wholesale: [47000, 7, 4000, 7.5, null, 0, 1], Travel: [26000, 22, 2600, 5, null, 0, 1],
   "Door to door": [0, 24, 700, 30, null, 0, 1], Jewelry: [28000, 35, 900, 6, null, 0, 1], Beauty: [0, 60, 55, 35, null, 0, 0], Machinery: [48000, 1, 90000, 4, null, 0, 2] };
 const PER_CAR = 392;
-const FOUND = { Cars: ["us.sales.car.new.units", "us.sales.car.pay.median", "us.sales.cars.busy_share"], Software: ["us.sales.software.commission", "us.sales.software.split", "us.sales.software.attainment"], Solar: ["us.sales.solar.commission"], Wholesale: ["us.sales.manufacturing.commission"] };
+const AGENT = { base: 0, deals: 41, average: 1737, rate: 12.4, lost: 0, car: 7044, leads: 3121, help: 17965, office: 9701, other: 29931, busyFrom: 4, busyTo: 9, busyShare: 57, desc: "{n} home policies a month, new and renewed", dv: { n: 41 } };
+const FOUND = { Cars: ["us.sales.car.new.units", "us.sales.car.pay.median", "us.sales.cars.busy_share"], Software: ["us.sales.software.commission", "us.sales.software.split", "us.sales.software.attainment"], Solar: ["us.sales.solar.commission"], Wholesale: ["us.sales.wholesale.hourly", "us.sales.manufacturing.commission"], Retail: ["us.sales.retail.hourly", "us.sales.retail.hours"], Advertising: ["us.sales.advertising.hourly"],
+  Insurance: ["us.sales.insurance.agent.receipts", "us.sales.insurance.agent.costs", "us.sales.insurance.home.premium", "us.sales.insurance.home.commission", "us.sales.insurance.closings.busy_share"] };
 const LOCAL = { US: 1};
-function blank() { return { kind: "", base: 0, deals: 0, average: 0, lost: 0, mode: "flat", rate: 0, perSale: 0, tiers: [{ above: 0, rate: 0 }, { above: 0, rate: 0 }], quota: 0, bonus: 0, draw: 0, expenses: 0, paid: "monthly", lag: 1, swing: 0, countLow: false, busyFrom: 0, busyTo: 0, busyShare: 0 }; }
+function blank() { return { kind: "", base: 0, deals: 0, average: 0, lost: 0, mode: "flat", rate: 0, perSale: 0, tiers: [{ above: 0, rate: 0 }, { above: 0, rate: 0 }], quota: 0, bonus: 0, draw: 0, car: 0, leads: 0, help: 0, office: 0, other: 0, paid: "monthly", lag: 1, swing: 0, countLow: false, busyFrom: 0, busyTo: 0, busyShare: 0 }; }
 function example(region, key, y, T) {
-  const k = SHAPE[key] ? key : region === "US" ? "Cars" : "Software", car = k === "Cars", us = region === "US", x = SHAPE[k], m = LOCAL[region] || 1, a = function (v) { return nice(v * m); };
-  return Object.assign(blank(), { kind: T(k), base: a(x[0]), deals: x[1], average: a(x[2]), lost: k === "Solar" || k === "Insurance" || k === "Door to door" ? 15 : 0, mode: car ? "each" : x[4] ? "tiered" : "flat", rate: x[3], perSale: car ? (us ? PER_CAR : a(PER_CAR)) : 0, busyFrom: car && us ? 3 : 0, busyTo: car && us ? 8 : 0, busyShare: car && us ? 52 : 0,
-    tiers: (x[4] || [[0, x[3]], [x[1] * 12 * x[2] * .6, x[3] + 2]]).map(function (t) { return { above: a(t[0]), rate: t[1] }; }), quota: a(x[5]), lag: x[6], swing: 20, expenses: x[0] || car ? 0 : a(300), _t: 1,
+  const k = SHAPE[key] ? key : region === "US" ? "Insurance" : "Software", car = k === "Cars", us = region === "US", x = SHAPE[k], m = LOCAL[region] || 1, a = function (v) { return nice(v * m); };
+  const made = Object.assign(blank(), { kind: T(k), base: a(x[0]), deals: x[1], average: a(x[2]), lost: k === "Solar" || k === "Insurance" || k === "Door to door" ? 15 : 0, mode: car ? "each" : x[4] ? "tiered" : "flat", rate: x[3], perSale: car ? (us ? PER_CAR : a(PER_CAR)) : 0, busyFrom: car && us ? 3 : 0, busyTo: car && us ? 8 : 0, busyShare: car && us ? 52 : 0,
+    tiers: (x[4] || [[0, x[3]], [x[1] * 12 * x[2] * .6, x[3] + 2]]).map(function (t) { return { above: a(t[0]), rate: t[1] }; }), quota: a(x[5]), lag: x[6], swing: 20, car: x[0] || car ? 0 : a(2400), leads: x[0] || car ? 0 : a(1200), _t: 1,
     desc: car ? "{n} cars a month, {p} for each" : x[1] === 1 ? "one sale a month at {p} each" : "{n} sales a month at {p} each", dv: { n: x[1], p: car ? (us ? PER_CAR : a(PER_CAR)) : a(x[2]) }, src: us && FOUND[k] || [] });
+  return us && k === "Insurance" ? Object.assign(made, AGENT) : made;
 }
 const BASE = cash("base", "Base salary ({c} a year)", { placeholder: "0" });
 const industry = {
   id: "sales", site: "YearYield", brand: "CommissionCalculator", pill: "Sales calculator", lens: "sales", demoKeeps: true, cites: true,
-  srcNote: function (ids, c) { return ids.indexOf("us.sales.car.pay.median") >= 0 ? c.T("The pay for each car is worked out: the median pay over the cars sold. No one publishes a commission rate for cars.") : ""; },
+  srcNote: function (ids, c) { return ids.indexOf("us.sales.insurance.agent.receipts") >= 0 ? c.T("The number of policies is worked out: what an agent takes in, over the commission on an average policy. The IRS doesn't say what all of everything else is.") : ids.some(function (i) { return /hourly$/.test(i); }) ? c.T("The sales are set so the year comes to the median.") : ids.indexOf("us.sales.car.pay.median") >= 0 ? c.T("The pay for each car is worked out: the median pay over the cars sold. No one publishes a commission rate for cars.") : ""; },
   question: "What will my sales bring in",
-  line: "Put in your base, what you sell in a normal month and your commission, and see the year, with a slow one beside it and the month each commission check lands.",
+  line: "Put in what you sell in a normal month, your commission and what selling costs you, and see what you keep for the year, with a slow one beside it and the month each check lands.",
   clear: "Start with your own numbers",
   easyHint: "Just what the number needs. Advanced adds a quota and its bonus, a draw, sales that fall through, busy months and when commission is paid.",
   words: { pick: "Pick what you sell", share: "Share your calculator", change: "Change what you sell", search: "Search what you sell", icon: "🤝",
     range: "If sales move", low: "Slow year", high: "Strong year", countLow: "Count the slow year", netLow: "Net for a slow year", payEmpty: "Add your sales and a commission to see the checks.",
     ours: "Our sales numbers", oursOn: "Our sales numbers on YearYield", mine: "My sales numbers", mineOn: "My sales numbers on YearYield:" },
   agent: { segs: true, title: "Help me estimate my commission for the year",
-    help: "I'm using YearYield's sales calculator and haven't filled it in yet. Ask me my base salary, how many sales I make in a normal month, my average sale, and my commission plan: one rate, tiers with their thresholds, or an amount for each sale. Ask about my quota, any draw, and sales that get cancelled. Then work out the year: base plus commission, each tier paid only on the part above its threshold. Finish with the numbers I should enter.",
+    help: "I'm using YearYield's sales calculator and haven't filled it in yet. Ask me my base salary, how many sales I make in a normal month, my average sale, and my commission plan: one rate, tiers with their thresholds, or an amount for each sale. Ask about my quota, any draw, sales that get cancelled, and what I pay myself for my car, leads, an office and help. Then work out the year: base plus commission, each tier paid only on the part above its threshold. Finish with the numbers I should enter.",
     verify: "I used YearYield's sales calculator. Please verify it with me: are my number of sales, average sale and commission plan realistic for what I sell, did I read my plan's tiers the right way, and what would most raise my commission?" },
   privacy: privacyNotice(),
-  picks: picksOf(PICKS), top: { US: ["Cars", "Software", "Insurance", "Solar", "Retail", "Phones", "Medical devices", "Home improvement", "Furniture", "Advertising", "Wholesale", "Travel"]},
+  picks: picksOf(PICKS), top: { US: ["Insurance", "Cars", "Software", "Solar", "Retail", "Phones", "Medical devices", "Home improvement", "Furniture", "Advertising", "Wholesale", "Travel"]},
   names: ["kind"], headline: headline("What will my {x} sales bring in", "What did my {x} sales bring in"),
-  blank: blank, example: example, demoVars: function (dv, c) { return dv && { n: dv.n, p: c.money(dv.p) }; },
+  blank: blank, example: example, demoVars: function (dv, c) { return dv && { n: dv.n, p: c.money(dv.p || 0) }; },
   groups: [
     { id: "sell", legend: "What you sell", parts: [
       { fields: [num("deals", "Sales in a normal month"), cash("average", "Average sale ({c})", { show: function (s) { return s.mode !== "each"; } }), adv(percent("lost", "Cancelled or returned (%)")), swing("Sales could vary ± (%)")] },
@@ -555,8 +563,8 @@ const industry = {
       { hint: "Each tier pays its rate only on the sales above its line, not on everything before it.", show: function (s) { return s.mode === "tiered"; } },
       { adv: true, fields: [{ p: "quota", label: function (s, c) { return s.mode === "each" ? c.T("Quota for the year (sales)") : c.T("Quota for the year ({c})", { c: c.sym() }); } }, cash("bonus", "Bonus for making it ({c})"), cash("draw", "Draw against commission ({c} a month)")] },
       { hint: "A draw is an advance: it tops up a thin month, and better months pay it back.", adv: true }] },
-    { id: "costs", legend: "What selling costs you", parts: [{ fields: [cash("expenses", "Car, phone, leads ({c} a month)", { placeholder: "0" })] },
-      { hint: "Only what you pay yourself and don't get back." }] },
+    { id: "costs", legend: "What selling costs you", parts: [{ fields: [cash("car", "Car and travel ({c} a year)", { placeholder: "0" }), cash("leads", "Ads and leads ({c} a year)", { placeholder: "0" }), cash("office", "Office and phone ({c} a year)", { placeholder: "0" }), cash("help", "Help you pay ({c} a year)", { placeholder: "0" }), cash("other", "Everything else ({c} a year)", { placeholder: "0" })] },
+      { hint: "Only what you pay yourself and don't get back. On a company's payroll, that may be nothing." }] },
     { id: "pays", adv: true, legend: "When it pays", parts: [
       segment("paid", "How often commission is paid", [["monthly", "Every month"], ["quarterly", "Every quarter"]]),
       { fields: [whole("lag", "Months until it's paid", { max: 6, placeholder: "0" })] },
@@ -565,10 +573,10 @@ const industry = {
 return {CITED,industry};
 })();
 var n=MOD["yearyield-math.js"].n,compute=MOD["sales-math.js"].compute,industry=MOD["sales-industry.js"].industry,CITED=MOD["sales-industry.js"].CITED;
-industry.start="Cars";
+industry.start="Insurance";
 industry.brand="CommissionCalculator";
 (function(){var P=industry.offer&&industry.offer.US;if(!P)return;var A=industry.picks;industry.picks=P.map(function(k){return A.filter(function(x){return x.key===k})[0]});industry.top={US:P.slice(0,12)}})();
-var SOURCES={"us.sales.car.new.units":{"what":"New cars a salesperson at a dealer sells in a year","v":114,"money":false,"percent":false,"period":"2025","source":"NADA Data 2025, p. 8","url":"https://www.nada.org/media/4695/download"},"us.sales.car.pay.median":{"what":"Median pay of a car salesperson, a year","v":44680,"money":true,"percent":false,"period":"May 2025","source":"BLS Occupational Employment and Wage Statistics","url":"https://data.bls.gov/timeseries/OEUN000000044110041203113"},"us.sales.cars.busy_share":{"what":"Car sales that fall from March to August","v":52,"money":false,"percent":true,"period":"2023-2025 (3 full years)","source":"Census Bureau, via FRED","url":"https://fred.stlouisfed.org/series/MRTSSM4411USN"},"us.sales.software.commission":{"what":"Commission in business software, one vendor's table","v":"10-12","money":false,"percent":true,"period":"2026 article","source":"Apollo, citing Incentivate Solutions","url":"https://www.apollo.io/insights/sales-commission-rates-by-industry"},"us.sales.software.split":{"what":"Base and commission in business software","v":"50/50","money":false,"percent":false,"period":"2026","source":"QuotaPath compensation benchmarking","url":"https://www.quotapath.com/compensation-benchmarking-for-saas/"},"us.sales.software.attainment":{"what":"Quota a software seller reaches, on average","v":61.7,"money":false,"percent":true,"period":"2026","source":"Everstage, 25,112 quota carriers","url":"https://www.everstage.com/resources/sales-quota-attainment-benchmarks-2026"},"us.sales.solar.commission":{"what":"Commission on home solar, one vendor's advice","v":"5-8","money":false,"percent":true,"period":"read 2026-12-26","source":"Everstage","url":"https://www.everstage.com/sales-commission/solar-sales-commission"},"us.sales.manufacturing.commission":{"what":"Commission in manufacturing and distribution, one vendor's table","v":"5-10","money":false,"percent":true,"period":"2026 article","source":"Apollo","url":"https://www.apollo.io/insights/sales-commission-rates-by-industry"}};
+var SOURCES={"us.sales.car.new.units":{"what":"New cars a salesperson at a dealer sells in a year","v":114,"money":false,"percent":false,"period":"2025","source":"NADA Data 2025, p. 8","url":"https://www.nada.org/media/4695/download"},"us.sales.car.pay.median":{"what":"Median pay of a car salesperson, a year","v":44680,"money":true,"percent":false,"period":"May 2025","source":"BLS Occupational Employment and Wage Statistics","url":"https://data.bls.gov/timeseries/OEUN000000044110041203113"},"us.sales.cars.busy_share":{"what":"Car sales that fall from March to August","v":52,"money":false,"percent":true,"period":"2023-2025 (3 full years)","source":"Census Bureau, via FRED","url":"https://fred.stlouisfed.org/series/MRTSSM4411USN"},"us.sales.software.commission":{"what":"Commission in business software, one vendor's table","v":"10-12","money":false,"percent":true,"period":"2026 article","source":"Apollo, citing Incentivate Solutions","url":"https://www.apollo.io/insights/sales-commission-rates-by-industry"},"us.sales.software.split":{"what":"Base and commission in business software","v":"50/50","money":false,"percent":false,"period":"2026","source":"QuotaPath compensation benchmarking","url":"https://www.quotapath.com/compensation-benchmarking-for-saas/"},"us.sales.software.attainment":{"what":"Quota a software seller reaches, on average","v":61.7,"money":false,"percent":true,"period":"2026","source":"Everstage, 25,112 quota carriers","url":"https://www.everstage.com/resources/sales-quota-attainment-benchmarks-2026"},"us.sales.insurance.agent.receipts":{"what":"What a self-employed insurance agent takes in, a year","v":105697,"money":true,"percent":false,"period":"tax year 2023","source":"IRS, sole proprietors, Table 2","url":"https://www.irs.gov/pub/irs-soi/23sp02is.xls"},"us.sales.insurance.agent.costs":{"what":"What it costs one: car and travel, advertising, help, office, the rest","v":"$7,044, $3,121, $17,965, $9,701, $29,931","money":false,"percent":false,"period":"tax year 2023","source":"IRS, sole proprietors, Table 2","url":"https://www.irs.gov/pub/irs-soi/23sp02is.xls"},"us.sales.insurance.home.premium":{"what":"Average price of a home policy, a year","v":1737,"money":true,"percent":false,"period":"2023","source":"NAIC, in the Insurance Information Institute's facts","url":"https://www.iii.org/fact-statistic/facts-statistics-homeowners-and-renters-insurance"},"us.sales.insurance.home.commission":{"what":"Average commission on a home policy","v":12.4,"money":false,"percent":true,"period":"2023","source":"Big \"I\" market report, via Insurance Journal","url":"https://insurancejournal.com/news/national/2024/06/27/781533.htm"},"us.sales.insurance.closings.busy_share":{"what":"Homes sold from April to September, of the year","v":57,"money":false,"percent":true,"period":"December 2025 to November 2026","source":"National Association of Realtors, via FRED","url":"https://fred.stlouisfed.org/series/EXHOSLUSM495N"},"us.sales.retail.hourly":{"what":"Median pay an hour","v":17.03,"money":true,"percent":false,"period":"May 2025","source":"BLS Occupational Employment and Wage Statistics, Table 1","url":"https://www.bls.gov/news.release/ocwage.t01.htm"},"us.sales.retail.hours":{"what":"Hours a week in stores, on average","v":29.9,"money":false,"percent":false,"period":"2025","source":"BLS CES","url":"https://data.bls.gov/timeseries/CEU4200000002"},"us.sales.wholesale.hourly":{"what":"Median pay an hour","v":34.65,"money":true,"percent":false,"period":"May 2025","source":"BLS Occupational Employment and Wage Statistics, Table 1","url":"https://www.bls.gov/news.release/ocwage.t01.htm"},"us.sales.advertising.hourly":{"what":"Median pay an hour","v":31.16,"money":true,"percent":false,"period":"May 2025","source":"BLS Occupational Employment and Wage Statistics, Table 1","url":"https://www.bls.gov/news.release/ocwage.t01.htm"},"us.sales.solar.commission":{"what":"Commission on home solar, one vendor's advice","v":"5-8","money":false,"percent":true,"period":"read 2026-12-26","source":"Everstage","url":"https://www.everstage.com/sales-commission/solar-sales-commission"},"us.sales.manufacturing.commission":{"what":"Commission in manufacturing and distribution, one vendor's table","v":"5-10","money":false,"percent":true,"period":"2026 article","source":"Apollo","url":"https://www.apollo.io/insights/sales-commission-rates-by-industry"}};
 var IND=industry;
 var I18N=window.YY_I18N||{};
 var CURS={USD:{sym:"$",comma:false}};
